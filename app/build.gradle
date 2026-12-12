@@ -1,0 +1,51 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.tuk28lisboa.cruisealert'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.tuk28lisboa.cruisealert"
+        minSdk 21          // Android 5.0 and newer
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+
+    // One fixed signing key, so every new APK installs as an update over the old one.
+    def ksFile = System.getenv("KEYSTORE_FILE")
+    def ksPass = System.getenv("KEYSTORE_PASSWORD")
+    if (ksFile != null && ksPass != null) {
+        signingConfigs {
+            fixed {
+                storeFile file(ksFile)
+                storePassword ksPass
+                keyAlias "cruisealert"
+                keyPassword ksPass
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (ksFile != null && ksPass != null) {
+                signingConfig = signingConfigs.fixed
+            } else {
+                signingConfig = signingConfigs.debug
+            }
+        }
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
