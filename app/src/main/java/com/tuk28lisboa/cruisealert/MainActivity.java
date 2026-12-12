@@ -155,7 +155,7 @@ public class MainActivity extends Activity {
             String label = (i == 0 ? "Today · " : i == 1 ? "Tomorrow · " : "") + f.format(day.getTime());
             int total = 0;
             for (Ship s : ships) total += s.pax;
-            TextView h = text(label + (total > 0 ? String.format(Locale.US, "  ·  %,d passengers", total) : ""), 15, BLUE);
+            TextView h = text(label + (total > 0 ? String.format(Locale.US, "  ·  up to %,d passengers", total) : ""), 15, BLUE);
             h.setTypeface(Typeface.DEFAULT_BOLD);
             h.setPadding(0, dp(10), 0, dp(2));
             daysBox.addView(h);
@@ -215,10 +215,10 @@ public class MainActivity extends Activity {
         checkButton.setText("Checking…");
         new Thread(new Runnable() {
             @Override public void run() {
-                final Schedule.Result r = Schedule.fetch(7);
+                final Schedule.Result r = Schedule.fetch(MainActivity.this, 7);
                 if (r.anySourceOk) st.setCached(r.ships, r.status, System.currentTimeMillis());
                 try {
-                    VeraCruz.Position p = VeraCruz.fetch();
+                    VeraCruz.Position p = VeraCruz.fetch(MainActivity.this);
                     if (p != null) st.setVera(p.inLisbon(), Checker.describe(p));
                     else st.setVera(st.veraWasInLisbon(), "Couldn't read its position just now");
                 } catch (Exception e) {

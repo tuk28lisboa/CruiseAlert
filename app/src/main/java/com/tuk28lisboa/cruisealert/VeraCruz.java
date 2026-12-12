@@ -28,8 +28,8 @@ public class VeraCruz {
     static final Pattern ANY_STAMP = Pattern.compile("(\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2})");
 
     /** Returns null when the position can't be read. Runs on a background thread. */
-    public static Position fetch() throws Exception {
-        String text = Schedule.text(Schedule.removeBlocks(Http.get(URL)));
+    public static Position fetch(android.content.Context ctx) throws Exception {
+        String text = Schedule.text(Schedule.removeBlocks(WebFetch.smart(ctx, URL)));
         Position p = new Position();
         Matcher m = LATLON_LABELS.matcher(text);
         boolean found = false;

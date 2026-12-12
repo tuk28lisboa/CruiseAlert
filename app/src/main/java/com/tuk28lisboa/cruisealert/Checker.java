@@ -13,7 +13,7 @@ public class Checker {
     /** Evening check: tell the user about tomorrow's ships. */
     public static void nightly(Context c, boolean forceNotify) {
         Store st = new Store(c);
-        Schedule.Result r = Schedule.fetch(7);
+        Schedule.Result r = Schedule.fetch(c, 7);
         if (r.anySourceOk) st.setCached(r.ships, r.status, System.currentTimeMillis());
 
         String tomorrow = Schedule.tomorrowKey();
@@ -29,7 +29,7 @@ public class Checker {
         // Vera Cruz: refresh where it is, mention it if it's in Lisbon
         String veraLine = null;
         try {
-            VeraCruz.Position p = VeraCruz.fetch();
+            VeraCruz.Position p = VeraCruz.fetch(c);
             if (p != null) {
                 st.setVera(p.inLisbon(), describe(p));
                 if (p.inLisbon()) veraLine = "⛵ " + VeraCruz.NAME + " is in Lisbon now (position " + p.reported + ")";
@@ -59,7 +59,7 @@ public class Checker {
         }
         if (veraLine != null) body.append("\n").append(veraLine);
         String title = list.size() + (list.size() == 1 ? " ship" : " ships") + " in Lisbon " + dayName
-                + (total > 0 ? String.format(Locale.US, " · %,d passengers", total) : "");
+                + (total > 0 ? String.format(Locale.US, " · up to %,d passengers", total) : "");
         Notifier.show(c, Notifier.ID_TOMORROW, title, body.toString());
     }
 
@@ -67,7 +67,7 @@ public class Checker {
     public static void vera(Context c) {
         Store st = new Store(c);
         try {
-            VeraCruz.Position p = VeraCruz.fetch();
+            VeraCruz.Position p = VeraCruz.fetch(c);
             if (p == null) return;
             boolean was = st.veraWasInLisbon();
             boolean now = p.inLisbon();

@@ -13,6 +13,7 @@ public class Ship {
     public int pax = 0;           // passenger capacity, 0 = unknown
     public String source = "";    // where it came from
     public boolean manual = false;
+    public String link = "";      // ship page on cruisemapper
 
     public JSONObject toJson() {
         JSONObject o = new JSONObject();
@@ -25,6 +26,7 @@ public class Ship {
             o.put("pax", pax);
             o.put("source", source);
             o.put("manual", manual);
+            o.put("link", link);
         } catch (JSONException ignored) {
         }
         return o;
@@ -40,6 +42,7 @@ public class Ship {
         s.pax = o.optInt("pax", 0);
         s.source = o.optString("source", "");
         s.manual = o.optBoolean("manual", false);
+        s.link = o.optString("link", "");
         return s;
     }
 
@@ -50,7 +53,7 @@ public class Ship {
         b.append(" · ").append(name);
         if (line.length() > 0) b.append(" (").append(line).append(")");
         b.append(" · ");
-        b.append(pax > 0 ? String.format(java.util.Locale.US, "%,d passengers", pax) : "passengers n/a");
+        b.append(pax > 0 ? String.format(java.util.Locale.US, "up to %,d passengers", pax) : "capacity n/a");
         if (depart.length() > 0) b.append(" · leaves ").append(depart);
         return b.toString();
     }

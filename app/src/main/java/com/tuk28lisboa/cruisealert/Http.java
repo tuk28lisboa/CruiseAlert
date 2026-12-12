@@ -15,6 +15,7 @@ public class Http {
                 return getOnce(url);
             } catch (IOException e) {
                 last = e;
+                if (e.getMessage() != null && e.getMessage().startsWith("HTTP 4")) break; // blocked: retrying won't help
                 try { Thread.sleep(3000); } catch (InterruptedException ignored) { }
             }
         }

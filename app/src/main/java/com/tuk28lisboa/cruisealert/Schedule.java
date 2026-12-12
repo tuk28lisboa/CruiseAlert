@@ -1,5 +1,8 @@
 package com.tuk28lisboa.cruisealert;
 
+import android.content.Context;
+import android.content.SharedPreferences;
+
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
@@ -35,7 +38,7 @@ public class Schedule {
     // ---------- public entry ----------
 
     /** Fetch everything for the next few days (today .. today+days). Runs on a background thread. */
-    public static Result fetch(int days) {
+    public static Result fetch(Context ctx, int days) {
         Result r = new Result();
         Calendar today = Calendar.getInstance(LISBON);
         List<Ship> dig = new ArrayList<Ship>();
@@ -43,11 +46,11 @@ public class Schedule {
         StringBuilder st = new StringBuilder();
 
         try {
-            dig = parseCruiseDig(Http.get(CRUISEDIG), today);
+            dig = parseCruiseDig(WebFetch.smart(ctx, CRUISEDIG), today);
             st.append("cruisedig.com: ").append(dig.size()).append(" calls");
             if (dig.size() > 0) r.anySourceOk = true;
         } catch (Exception e) {
-            st.append("cruisedig.com: failed (").append(e.getMessage()).append(")");
+            st.append("cruisedig.com: not available (").append(e.getMessage()).append("), using cruisemapper only");
         }
         st.append("\n");
 
@@ -63,7 +66,7 @@ public class Schedule {
         String mapperErr = null;
         for (String m : months) {
             try {
-                List<Ship> got = parseCruiseMapper(Http.get(CRUISEMAPPER + m));
+                List<Ship> got = parseCruiseMapper(WebFetch.smart(ctx, CRUISEMAPPER + m));
                 mapper.addAll(got);
                 mapperCount += got.size();
             } catch (Exception e) {
@@ -78,6 +81,10 @@ public class Schedule {
         }
 
         r.ships = merge(dig, mapper);
+        if (ctx != null) {
+            int looked = fillCapacity(ctx, r.ships);
+            if (looked > 0) st.append("\nship capacities looked up: ").append(looked);
+        }
         r.status = st.toString();
         return r;
     }
@@ -190,6 +197,54 @@ public class Schedule {
     static final Pattern LONG_DATE = Pattern.compile("(\\d{1,2})\\s+(january|february|march|april|may|june|july|august|september|october|november|december),?\\s+(\\d{4})", Pattern.CASE_INSENSITIVE);
     static final Pattern HHMM = Pattern.compile("(?:(\\d{1,2})\\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*,?\\s+)?(\\d{1,2}):(\\d{2})", Pattern.CASE_INSENSITIVE);
     static final Pattern ALT = Pattern.compile("alt=\"([^\"]+)\"", Pattern.CASE_INSENSITIVE);
+    static final Pattern MAPPER_SHIP_LINK = Pattern.compile("href=\"((?:https?://(?:www\\.)?cruisemapper\\.com)?/ships/[^\"#?]+)\"", Pattern.CASE_INSENSITIVE);
+
+    /** "P&O Cruises Cruises cruise line" -> "P&O Cruises" */
+    static String cleanLine(String alt) {
+        String a = alt.replaceAll("(?i)\\s*cruise\\s*line\\s*$", "").replaceAll("(?i)\\s*logo\\s*$", "").trim();
+        a = a.replaceAll("(?i)\\b(cruises?)\\s+cruises\\b", "$1").replaceAll("(?i)\\bcruises\\s+cruises\\b", "Cruises");
+        return a.trim();
+    }
+
+    // ---------- ship capacity (from the ship's own CruiseMapper page) ----------
+
+    static final Pattern CAP_CELL = Pattern.compile("passengers\\s*</t[dh]>\\s*<td[^>]*>(.*?)</td>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    static final Pattern CAP_TEXT = Pattern.compile("\\bpassengers\\s*:?\\s*(\\d{1,2}[,.]\\d{3}|\\d{2,4})\\b", Pattern.CASE_INSENSITIVE);
+    static final Pattern NUM = Pattern.compile("(\\d{1,2}[,.]\\d{3}|\\d{2,4})");
+
+    static int parseCapacity(String html) {
+        Matcher m = CAP_CELL.matcher(html);
+        while (m.find()) {
+            Matcher n = NUM.matcher(text(m.group(1)));
+            if (n.find()) { int v = digits(n.group(1)); if (v >= 20 && v <= 10000) return v; }
+        }
+        m = CAP_TEXT.matcher(text(removeBlocks(html)));
+        while (m.find()) { int v = digits(m.group(1)); if (v >= 20 && v <= 10000) return v; }
+        return 0;
+    }
+
+    /** Fill in missing passenger numbers with each ship's capacity; remembered per ship. Returns how many pages were opened. */
+    static int fillCapacity(Context ctx, List<Ship> ships) {
+        SharedPreferences cap = ctx.getSharedPreferences("capacity", Context.MODE_PRIVATE);
+        int opened = 0;
+        for (Ship s : ships) {
+            if (s.pax > 0) { if (cap.getInt(norm(s.name), 0) == 0) cap.edit().putInt(norm(s.name), s.pax).apply(); continue; }
+            int known = cap.getInt(norm(s.name), 0);
+            if (known > 0) { s.pax = known; continue; }
+            if (s.link.length() == 0 || opened >= 30) continue;
+            if (cap.getLong("tried_" + norm(s.name), 0) > System.currentTimeMillis() - 24 * 3600 * 1000L) continue;
+            opened++;
+            cap.edit().putLong("tried_" + norm(s.name), System.currentTimeMillis()).apply();
+            try {
+                int v = parseCapacity(WebFetch.smart(ctx, s.link));
+                if (v > 0) { s.pax = v; cap.edit().putInt(norm(s.name), v).apply(); }
+            } catch (Exception ignored) {
+            }
+        }
+        // same ship on other days
+        for (Ship s : ships) if (s.pax == 0) s.pax = cap.getInt(norm(s.name), 0);
+        return opened;
+    }
 
     static List<Ship> parseCruiseMapper(String html) {
         List<Ship> out = new ArrayList<Ship>();
@@ -211,9 +266,14 @@ public class Schedule {
             s.date = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day);
             s.name = text(cells[2]);
             if (s.name.length() == 0 || s.name.length() > 60) continue;
+            Matcher hm = MAPPER_SHIP_LINK.matcher(cells[2]);
+            if (hm.find()) {
+                String h = hm.group(1);
+                s.link = h.startsWith("http") ? h : "https://www.cruisemapper.com" + (h.startsWith("/") ? "" : "/") + h;
+            }
             Matcher am = ALT.matcher(cells[2]);
             while (am.find()) {
-                String alt = am.group(1).replaceAll("(?i)\\s*cruise line\\s*$", "").replaceAll("(?i)\\s*logo\\s*$", "").trim();
+                String alt = cleanLine(text(am.group(1)));
                 if (alt.length() > 1 && !alt.equalsIgnoreCase(s.name)) { s.line = alt; break; }
             }
             s.arrive = mapperTime(text(cells[3]), s.date);
@@ -267,6 +327,7 @@ public class Schedule {
                 if (match.arrive.length() == 0) match.arrive = m.arrive;
                 if (match.depart.length() == 0) match.depart = m.depart;
                 if (match.line.length() == 0) match.line = m.line;
+                if (match.link.length() == 0) match.link = m.link;
             }
         }
         return out;
